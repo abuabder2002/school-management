@@ -23,8 +23,17 @@ import {
   ExternalLink,
   UserCheck,
   GraduationCap,
+  CalendarDays,
 } from 'lucide-react';
 import { CLASS_CONFIG, toDisplayClassName } from '../../utils/academicClassOrder';
+import { SESSION_OPTIONS } from '../../utils/sessionOptions';
+import { scheduleService } from '../../services/scheduleService';
+
+// The school day starts at 5 AM IST, and toISOString() is UTC, so it would still say "yesterday" until 5:30 AM.
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 export const TeacherDashboard = () => {
   // Tabs: 'homework' | 'leave' | 'holidays' | 'board_results' | 'notifications'
@@ -63,7 +72,7 @@ export const TeacherDashboard = () => {
   const [myLeaveModal, setMyLeaveModal] = useState(false);
   const [myLeaveForm, setMyLeaveForm] = useState({
     startDate: new Date().toISOString().split('T')[0],
-    endDate: '',
+    session: '',
     selectedReasonId: '',
     customReason: '',
   });
@@ -79,6 +88,14 @@ export const TeacherDashboard = () => {
   const [loadingBoardResults, setLoadingBoardResults] = useState(false);
   const [boardResultsLoaded, setBoardResultsLoaded] = useState(false);
 
+  // Daily Schedule State
+  const [schedule, setSchedule] = useState([]);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleDate, setScheduleDate] = useState(localToday());
+  const [scheduleClass, setScheduleClass] = useState('');
+  const [onlyMine, setOnlyMine] = useState(false);
+  const [scheduleClasses, setScheduleClasses] = useState([]);
+
   const { addToast } = useToast();
   const { user } = useAuth();
   const { isEnabled, loading: togglesLoading } = useFeatureToggles('TEACHER');
@@ -88,7 +105,7 @@ export const TeacherDashboard = () => {
   useEffect(() => {
     if (togglesLoading) return;
     if (isEnabled(activeTab.toUpperCase())) return;
-    const fallback = ['homework', 'leave', 'holidays', 'board_results', 'notifications'].find((t) => isEnabled(t.toUpperCase()));
+    const fallback = ['homework', 'leave', 'holidays', 'board_results', 'notifications', 'schedule'].find((t) => isEnabled(t.toUpperCase()));
     if (fallback) setActiveTab(fallback);
   }, [togglesLoading, isEnabled, activeTab]);
 
@@ -148,12 +165,12 @@ export const TeacherDashboard = () => {
       await leaveService.submitTeacherLeave({
         teacherName: user?.name || 'Teacher',
         leaveDate: myLeaveForm.startDate,
-        endDate: myLeaveForm.endDate || null,
+        session: myLeaveForm.session || null,
         reason: reasonText,
       });
       addToast('Leave recorded successfully', 'success');
       setMyLeaveModal(false);
-      setMyLeaveForm({ startDate: new Date().toISOString().split('T')[0], endDate: '', selectedReasonId: '', customReason: '' });
+      setMyLeaveForm({ startDate: new Date().toISOString().split('T')[0], session: '', selectedReasonId: '', customReason: '' });
       const res = await leaveService.getMyTeacherLeave();
       if (res.success && res.data) setMyLeaves(res.data);
     } catch (err) {
@@ -239,6 +256,35 @@ export const TeacherDashboard = () => {
     }
   };
 
+  const loadSchedule = async () => {
+    try {
+      setScheduleLoading(true);
+      const res = await scheduleService.getForClass(scheduleClass || undefined, undefined, scheduleDate || undefined);
+      setSchedule(res.success && res.data ? res.data : []);
+    } catch {
+      setSchedule([]);
+    } finally {
+      setScheduleLoading(false);
+    }
+  };
+
+  const loadScheduleClasses = async () => {
+    try {
+      const res = await scheduleService.getScheduledClasses();
+      if (res.success && res.data) setScheduleClasses(res.data);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'schedule') {
+      loadSchedule();
+      if (scheduleClasses.length === 0) loadScheduleClasses();
+    }
+  }, [activeTab, scheduleDate, scheduleClass]);
+
+  const isMySession = (s) => !!user?.name && (s.teacherName || '').trim().toLowerCase() === user.name.trim().toLowerCase();
+  const visibleSchedule = onlyMine ? schedule.filter(isMySession) : schedule;
+
   return (
     <div>
       <Breadcrumb items={[{ label: 'Teacher Dashboard' }]} />
@@ -265,12 +311,15 @@ export const TeacherDashboard = () => {
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem', flexWrap: 'wrap' }}>
-        {isEnabled('HOMEWORK') && (
+        {isEnabled('NOTIFICATIONS') && (
           <button
-            onClick={() => setActiveTab('homework')}
-            className={`btn btn-sm ${activeTab === 'homework' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              setActiveTab('notifications');
+              if (notifications.length === 0) loadNotifications();
+            }}
+            className={`btn btn-sm ${activeTab === 'notifications' ? 'btn-primary' : 'btn-secondary'}`}
           >
-            <BookOpen size={16} /> Homework ({homeworkList.length})
+            <Bell size={16} /> Announcements
           </button>
         )}
         {isEnabled('LEAVE') && (
@@ -281,12 +330,12 @@ export const TeacherDashboard = () => {
             <FileText size={16} /> Leave Requests ({leaveRequests.length})
           </button>
         )}
-        {isEnabled('HOLIDAYS') && (
+        {isEnabled('SCHEDULE') && (
           <button
-            onClick={() => setActiveTab('holidays')}
-            className={`btn btn-sm ${activeTab === 'holidays' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setActiveTab('schedule')}
+            className={`btn btn-sm ${activeTab === 'schedule' ? 'btn-primary' : 'btn-secondary'}`}
           >
-            <Sun size={16} /> Holidays Calendar ({holidays.length})
+            <CalendarDays size={16} /> Daily Schedule
           </button>
         )}
         {isEnabled('BOARD_RESULTS') && (
@@ -300,15 +349,20 @@ export const TeacherDashboard = () => {
             <GraduationCap size={16} /> Board Results
           </button>
         )}
-        {isEnabled('NOTIFICATIONS') && (
+        {isEnabled('HOMEWORK') && (
           <button
-            onClick={() => {
-              setActiveTab('notifications');
-              if (notifications.length === 0) loadNotifications();
-            }}
-            className={`btn btn-sm ${activeTab === 'notifications' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setActiveTab('homework')}
+            className={`btn btn-sm ${activeTab === 'homework' ? 'btn-primary' : 'btn-secondary'}`}
           >
-            <Bell size={16} /> Announcements
+            <BookOpen size={16} /> Homework ({homeworkList.length})
+          </button>
+        )}
+        {isEnabled('HOLIDAYS') && (
+          <button
+            onClick={() => setActiveTab('holidays')}
+            className={`btn btn-sm ${activeTab === 'holidays' ? 'btn-primary' : 'btn-secondary'}`}
+          >
+            <Sun size={16} /> Holidays Calendar ({holidays.length})
           </button>
         )}
       </div>
@@ -543,6 +597,82 @@ export const TeacherDashboard = () => {
         <BoardResultsView results={boardResults} loading={loadingBoardResults} />
       )}
 
+      {/* Tab: Daily Schedule (read-only; teacher sees schedules and gets STAFF notifications on changes) */}
+      {activeTab === 'schedule' && isEnabled('SCHEDULE') && (
+        <div className="card">
+          <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '1rem', fontWeight: 600 }}>
+              <CalendarDays size={18} className="text-primary" /> Daily Schedule
+            </h3>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                className="form-control"
+                style={{ width: 'auto', minWidth: '130px', fontSize: '0.875rem' }}
+                value={scheduleClass}
+                onChange={(e) => setScheduleClass(e.target.value)}
+              >
+                <option value="">All Classes</option>
+                {scheduleClasses.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <input
+                type="date"
+                className="form-control"
+                style={{ width: 'auto', fontSize: '0.875rem' }}
+                value={scheduleDate}
+                onChange={(e) => setScheduleDate(e.target.value)}
+              />
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8125rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} /> Only my sessions
+              </label>
+              {(scheduleDate !== localToday() || scheduleClass || onlyMine) && (
+                <button className="btn btn-secondary btn-sm" onClick={() => { setScheduleDate(localToday()); setScheduleClass(''); setOnlyMine(false); }}>
+                  Reset
+                </button>
+              )}
+              <button className="btn btn-secondary btn-sm" onClick={loadSchedule} disabled={scheduleLoading}>
+                <RefreshCw size={13} className={scheduleLoading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+          </div>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Class</th>
+                  <th>Subject</th>
+                  <th>Staff</th>
+                  <th>Session</th>
+                  <th>Block</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scheduleLoading ? (
+                  <tr><td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2.5rem' }}>Loading schedule...</td></tr>
+                ) : visibleSchedule.length === 0 ? (
+                  <tr><td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2.5rem' }}>
+                    {onlyMine ? 'No sessions assigned to you for this selection.' : 'No schedule entries found.'}
+                  </td></tr>
+                ) : (
+                  visibleSchedule.map((s) => (
+                    <tr key={s.id} style={isMySession(s) ? { background: 'var(--primary-light)' } : {}}>
+                      <td><strong>{s.scheduleDate}</strong></td>
+                      <td><span className="badge badge-primary">{s.className}{s.section ? ` (${s.section})` : ''}</span></td>
+                      <td>{s.subjectName || '—'}</td>
+                      <td style={isMySession(s) ? { fontWeight: 600, color: 'var(--primary)' } : {}}>{s.teacherName || '—'}</td>
+                      <td>{s.sessionName || '—'}</td>
+                      <td>{s.block || '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Tab 4: Notifications */}
       {activeTab === 'notifications' && isEnabled('NOTIFICATIONS') && (
         <div className="card">
@@ -761,7 +891,7 @@ export const TeacherDashboard = () => {
         <form id="myLeaveForm" onSubmit={handleSubmitMyLeave}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div className="form-group">
-              <label className="form-label">From *</label>
+              <label className="form-label">Date *</label>
               <input
                 type="date"
                 className="form-control"
@@ -771,14 +901,17 @@ export const TeacherDashboard = () => {
               />
             </div>
             <div className="form-group">
-              <label className="form-label">To (optional)</label>
-              <input
-                type="date"
+              <label className="form-label">Session</label>
+              <select
                 className="form-control"
-                min={myLeaveForm.startDate}
-                value={myLeaveForm.endDate}
-                onChange={(e) => setMyLeaveForm({ ...myLeaveForm, endDate: e.target.value })}
-              />
+                value={myLeaveForm.session}
+                onChange={(e) => setMyLeaveForm({ ...myLeaveForm, session: e.target.value })}
+              >
+                <option value="">Full Day</option>
+                {SESSION_OPTIONS.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
             </div>
           </div>
           <div className="form-group" style={{ marginBottom: myLeaveForm.selectedReasonId === 'OTHER' ? '1rem' : 0 }}>
