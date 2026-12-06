@@ -60,6 +60,19 @@ const SuperAdminDashboard = lazyPage(() => import('./pages/superadmin/SuperAdmin
 const AddSchoolPage = lazyPage(() => import('./pages/superadmin/AddSchoolPage'), 'AddSchoolPage');
 const SubscriptionPage = lazyPage(() => import('./pages/superadmin/SubscriptionPage'), 'SubscriptionPage');
 const GlobalLeaveReasonsPage = lazyPage(() => import('./pages/superadmin/GlobalLeaveReasonsPage'), 'GlobalLeaveReasonsPage');
+const ManagementAccountsPage = lazyPage(() => import('./pages/superadmin/ManagementAccountsPage'), 'ManagementAccountsPage');
+const ManagementLayout = lazyPage(() => import('./components/layout/ManagementLayout'), 'ManagementLayout');
+const ManagementOverviewPage = lazyPage(() => import('./pages/management/ManagementOverviewPage'), 'ManagementOverviewPage');
+const ManagementStudentsPage = lazyPage(() => import('./pages/management/ManagementStudentsPage'), 'ManagementStudentsPage');
+const ManagementStaffPage = lazyPage(() => import('./pages/management/ManagementStaffPage'), 'ManagementStaffPage');
+const ManagementAttendancePage = lazyPage(() => import('./pages/management/ManagementAttendancePage'), 'ManagementAttendancePage');
+const ManagementSchedulePage = lazyPage(() => import('./pages/management/ManagementSchedulePage'), 'ManagementSchedulePage');
+const ManagementFinancePage = lazyPage(() => import('./pages/management/ManagementFinancePage'), 'ManagementFinancePage');
+const ManagementExaminationsPage = lazyPage(() => import('./pages/management/ManagementExaminationsPage'), 'ManagementExaminationsPage');
+const ManagementBoardResultsPage = lazyPage(() => import('./pages/management/ManagementBoardResultsPage'), 'ManagementBoardResultsPage');
+const ManagementNotificationsPage = lazyPage(() => import('./pages/management/ManagementNotificationsPage'), 'ManagementNotificationsPage');
+const ManagementSubscriptionPage = lazyPage(() => import('./pages/management/ManagementSubscriptionPage'), 'ManagementSubscriptionPage');
+const ManagementReportCentrePage = lazyPage(() => import('./pages/management/ManagementReportCentrePage'), 'ManagementReportCentrePage');
 
 // Index Landing Resolver
 const HomeRedirect = () => {
@@ -82,6 +95,7 @@ const HomeRedirect = () => {
   if (role === 'ADMIN' || role === 'ROLE_ADMIN') return <Navigate to="/admin" replace />;
   if (role === 'TEACHER' || role === 'ROLE_TEACHER') return <Navigate to="/teacher" replace />;
   if (role === 'PARENT' || role === 'ROLE_PARENT') return <Navigate to="/parent" replace />;
+  if (role === 'SCHOOL_MANAGEMENT' || role === 'ROLE_SCHOOL_MANAGEMENT') return <Navigate to="/management" replace />;
   return <Navigate to="/login" replace />;
 };
 
@@ -122,6 +136,7 @@ export const App = () => {
                 <Route path="subscription" element={<SubscriptionPage />} />
                 <Route path="leave-reasons" element={<GlobalLeaveReasonsPage />} />
                 <Route path="board-results" element={<BoardResultsPage />} />
+                <Route path="management-accounts" element={<ManagementAccountsPage />} />
               </Route>
 
               {/* Admin Protected Routes */}
@@ -182,6 +197,28 @@ export const App = () => {
                 }
               >
                 <Route index element={<ParentDashboard />} />
+              </Route>
+
+              {/* Management Portal Protected Routes */}
+              <Route
+                path="/management"
+                element={
+                  <ProtectedRoute allowedRoles={['SCHOOL_MANAGEMENT']}>
+                    <ManagementLayout />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<ManagementOverviewPage />} />
+                <Route path="students" element={<ManagementStudentsPage />} />
+                <Route path="staff" element={<ManagementStaffPage />} />
+                <Route path="attendance" element={<ManagementAttendancePage />} />
+                <Route path="schedule" element={<ManagementSchedulePage />} />
+                <Route path="finance" element={<ManagementFinancePage />} />
+                <Route path="examinations" element={<ManagementExaminationsPage />} />
+                <Route path="board-results" element={<ManagementBoardResultsPage />} />
+                <Route path="notifications" element={<ManagementNotificationsPage />} />
+                <Route path="subscription" element={<ManagementSubscriptionPage />} />
+                <Route path="reports" element={<ManagementReportCentrePage />} />
               </Route>
 
               {/* Catch-all */}
