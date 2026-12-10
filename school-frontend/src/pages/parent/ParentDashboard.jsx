@@ -8,6 +8,9 @@ import { leaveService } from '../../services/leaveService';
 import { notificationService } from '../../services/notificationService';
 import { homeworkService } from '../../services/homeworkService';
 import { scheduleService } from '../../services/scheduleService';
+import { StudentPhoto, MissingPhotoAlert } from '../../components/common/StudentPhoto';
+import { ScheduleUpdates } from '../../components/schedule/ScheduleUpdates';
+import { ClassBirthdays } from '../../components/parent/ClassBirthdays';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -272,7 +275,10 @@ export const ParentDashboard = () => {
 
   // Chart data follows the same filters as the table — picking a subject shows its trend across
   // exams; picking an exam shows that exam's subjects; otherwise every graded entry is plotted.
+  // With "All Subjects", a "Total" row (a summary, not a subject) is left out of the graph so it
+  // does not tower over the real subjects; picking "Total" in the Subject filter still charts it.
   const chartData = useMemo(() => filteredMarks
+    .filter((m) => marksFilterSubject || (m.subjectName || '').trim().toLowerCase() !== 'total')
     .filter((m) => m.grade !== 'AB' && m.marksObtained !== null && m.marksObtained !== undefined && !isNaN(m.marksObtained))
     .map((m) => {
       const max = Number(m.maxMarks) || 100;
@@ -416,6 +422,8 @@ export const ParentDashboard = () => {
       {/* ========================================================================= */}
       {activeTab === 'overview' && (
         <div>
+          {isEnabled('BIRTHDAYS') && <ClassBirthdays childName={getChildName(child)} reloadKey={child?.id} />}
+
           {/* Student Profile Card */}
           <div className="card">
             <div className="card-header">
@@ -425,7 +433,12 @@ export const ParentDashboard = () => {
               </span>
             </div>
             <div className="card-body">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+              <div style={{ marginBottom: '0.85rem' }}>
+                <MissingPhotoAlert student={child} message="Your child's photo has not been uploaded yet. Please contact the school." />
+              </div>
+              <div style={{ display: 'flex', gap: '1.25rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <StudentPhoto student={{ ...child, name: getChildName(child) }} size={112} />
+              <div style={{ flex: '1 1 300px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
                 {[
                   ['Student Name', getChildName(child)],
                   ['Admission Number', getAdmissionNo(child)],
@@ -443,6 +456,7 @@ export const ParentDashboard = () => {
                     <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-main)' }}>{val}</div>
                   </div>
                 ))}
+              </div>
               </div>
             </div>
           </div>
@@ -902,6 +916,10 @@ export const ParentDashboard = () => {
               </tbody>
             </table>
           </div>
+          <ScheduleUpdates
+            load={() => notificationService.getScheduleUpdates({ className: child?.className })}
+            reloadKey={`${activeTab}-${child?.id}`}
+          />
         </div>
       )}
 
@@ -1052,13 +1070,14 @@ export const ParentDashboard = () => {
                     <th>Session</th>
                     <th>Reason</th>
                     <th>Submitted On</th>
+                    <th>Recorded By</th>
                     <th style={{ textAlign: 'center' }}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {leaveRequests.length === 0 ? (
                     <tr>
-                      <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2.5rem' }}>
+                      <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2.5rem' }}>
                         No leave records submitted yet.
                       </td>
                     </tr>
@@ -1071,6 +1090,18 @@ export const ParentDashboard = () => {
                         <td style={{ maxWidth: '360px' }}>{req.reason || '—'}</td>
                         <td style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
                           {formatDate(req.createdAt)}
+                        </td>
+                        <td>
+                          {(() => {
+                            const by = (req.recordedBy || 'PARENT').toUpperCase();
+                            const who = by === 'ADMIN' ? 'School Admin' : by === 'TEACHER' ? 'Teacher' : 'You (Parent)';
+                            const name = req.recordedByName && by !== 'PARENT' ? ` – ${req.recordedByName}` : '';
+                            return (
+                              <span className={`badge ${by === 'PARENT' ? 'badge-secondary' : 'badge-warning'}`}>
+                                {who}{name}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <span className="badge badge-primary">
